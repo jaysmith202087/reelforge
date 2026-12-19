@@ -1,0 +1,10 @@
+assets/cache/
+renders/
+out/
+*.mp4
+*.blend1
+node_modules/
+dist/
+__pycache__/
+.venv/
+.env
