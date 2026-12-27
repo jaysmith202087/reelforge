@@ -11,7 +11,8 @@ Items marked **(Jared)** need Jared: prepare everything in docs/ and say so in t
 
 ## Phase 1 — Foundation (Days 1–10, Dec 20–29) — gate: v0.1 tag
 
-- [ ] Day 1: Repo layout (`reelforge/` Python package, `editor/` Vite + TypeScript + Three.js app, `recipes/`, `assets/` cache dir in .gitignore, `docs/`), pyproject, package.json, MIT headers, CONTRIBUTING.md, CLAUDE.md with the build rules.
+- [x] Day 1: Repo layout (`reelforge/` Python package, `editor/` Vite + TypeScript + Three.js app, `recipes/`, `assets/` cache dir in .gitignore, `docs/`), pyproject, package.json, MIT headers, CONTRIBUTING.md, CLAUDE.md with the build rules.
+  - 2026-12-26: Built the layout, `reelforge` CLI (`--version`, `doctor` finds Blender/ffmpeg as subprocesses with env overrides, `paths`), MIT SPDX header checker (`scripts/check_headers.py`, enforced by pytest), editor (Vite 8 + TS + Three.js 0.188) with lens→FOV helpers matching Blender sensor fit; 18 pytest + 7 vitest. Decision: Blender is optional in `doctor` until the Day 3 runner; render smoke test joins the gate on Day 3. CLAUDE.md already existed from the plan commit.
 - [ ] Day 2: Scene file format v0: JSON Schema for the sidecar (camera: lens mm, sensor, f-stop, shutter angle, path keyframes; lights; assets; motion; post) + glTF reference; validator + tests.
 - [ ] Day 3: Blender runner: find/install Blender (pip `bpy` 5.x for tests, `blender -b` CLI for users), run a Python build script in a subprocess, render one frame in Cycles CPU; tests with a tiny scene.
 - [ ] Day 4: Scene file → Blender builder: ground plane, primitives, glTF import, world HDRI or sky, sun; camera from sidecar (focal length, sensor, DOF).

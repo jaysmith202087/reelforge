@@ -21,6 +21,18 @@ blur, grain, lens effects, grade).
 Recipes are informed by studying real footage (camera height, lens, motion blur, shake, light).
 No footage is downloaded, stored or shipped: recipes keep only notes and a reference link.
 
+## Developer quick start
+
+```bash
+python -m pip install -e ".[dev]"
+reelforge doctor      # finds Blender and ffmpeg (run as separate programs)
+reelforge paths       # shows recipe, asset cache and render folders
+pytest
+cd editor && npm install && npm run dev   # Three.js preview at http://127.0.0.1:5173
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout and the quality gate.
+
 ## Quality goal
 
 For scene types in the library, clips that look as real as output from open video models
