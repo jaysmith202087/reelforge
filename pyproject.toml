@@ -10,7 +10,7 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 authors = [{ name = "Jared Smith" }]
-dependencies = []
+dependencies = ["jsonschema>=4.21"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.5"]
@@ -20,6 +20,9 @@ reelforge = "reelforge.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["reelforge*"]
+
+[tool.setuptools.package-data]
+reelforge = ["schemas/*.json"]
 
 [tool.ruff]
 line-length = 100

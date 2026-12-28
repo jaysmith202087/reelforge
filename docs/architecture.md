@@ -7,13 +7,16 @@ text request
 recipe library                 (recipes/*.json + CC0 assets in assets/cache/)
    │  compile
    ▼
-scene file = glTF + JSON sidecar  (Day 2)
+scene file = glTF + JSON sidecar  (docs/scene-format.md)
    ├──► Three.js editor preview   (editor/, Day 6)
    └──► Blender Cycles render     (blender -b subprocess, Days 3–5)
             │
             ▼
        ffmpeg finishing (subprocess) ──► realism checker (OpenCV) ──► clip.mp4
 ```
+
+Scene files are read through `reelforge.scene_file.load_scene`, which validates them and fills in
+every default, so renderers never need their own default values.
 
 External programs are discovered by `reelforge.tools` (`reelforge doctor`), with
 `REELFORGE_BLENDER` / `REELFORGE_FFMPEG` overrides. Project locations come from

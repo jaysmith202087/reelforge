@@ -9,6 +9,7 @@ Thanks for helping. ReelForge is MIT-licensed; by contributing you agree your wo
 | `reelforge/` | Python package: CLI, scene file tools, Blender runner, post, realism checker |
 | `editor/` | Three.js preview/editor (Vite + TypeScript) |
 | `recipes/` | Scene recipes (JSON) |
+| `examples/` | Example scene files |
 | `assets/` | Asset tooling; downloaded assets go to `assets/cache/` (gitignored) with a licence record |
 | `docs/` | Documentation |
 | `scripts/` | Repo maintenance scripts (e.g. `check_headers.py`) |

@@ -1,0 +1,406 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/jaysmith202087/reelforge/main/reelforge/schemas/scene-v0.schema.json",
+  "title": "ReelForge scene file v0",
+  "description": "JSON sidecar that, with an optional glTF file, describes one shot for both the Three.js preview and the Blender render. Metres, seconds, degrees; right-handed, Y up (glTF axes). See docs/scene-format.md.",
+  "type": "object",
+  "required": ["format", "version", "clip", "camera"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "reelforge-scene" },
+    "version": { "const": 0 },
+    "name": { "type": "string", "maxLength": 200, "default": "" },
+    "description": { "type": "string", "default": "" },
+    "seed": { "type": "integer", "minimum": 0, "maximum": 2147483647, "default": 0 },
+    "clip": { "$ref": "#/$defs/clip" },
+    "gltf": { "$ref": "#/$defs/gltf" },
+    "assets": { "type": "array", "items": { "$ref": "#/$defs/asset" }, "default": [] },
+    "world": { "$ref": "#/$defs/world", "default": { "type": "sky" } },
+    "camera": { "$ref": "#/$defs/camera" },
+    "lights": { "type": "array", "items": { "$ref": "#/$defs/light" }, "default": [] },
+    "objects": { "type": "array", "items": { "$ref": "#/$defs/object" }, "default": [] },
+    "motion": { "type": "array", "items": { "$ref": "#/$defs/motionTrack" }, "default": [] },
+    "post": { "$ref": "#/$defs/post", "default": {} },
+    "extras": { "type": "object", "description": "Free-form data for tools; renderers ignore it." }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$(?!\\n)" },
+    "color": {
+      "type": "string",
+      "description": "sRGB hex colour. Renderers convert it to linear.",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "maxLength": 7
+    },
+    "vec3": {
+      "type": "array",
+      "items": { "type": "number", "minimum": -1000000, "maximum": 1000000 },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "size3": {
+      "type": "array",
+      "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000 },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "time": { "type": "number", "minimum": 0, "description": "Seconds from the start of the clip." },
+    "uri": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Relative path inside the scene file's folder, or cache:<path> inside the asset cache. Forward slashes, no '..'."
+    },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64 },
+    "unit": { "type": "number", "minimum": 0, "maximum": 1 },
+    "interpolation": {
+      "enum": ["linear", "ease", "hold"],
+      "description": "How to travel from this keyframe to the next one."
+    },
+    "shape": { "enum": ["plane", "cube", "sphere", "cylinder", "cone"] },
+    "kelvin": { "type": "number", "minimum": 1000, "maximum": 20000 },
+    "strength": { "type": "number", "minimum": 0, "maximum": 1000000 },
+
+    "clip": {
+      "type": "object",
+      "required": ["duration_s"],
+      "additionalProperties": false,
+      "properties": {
+        "width": { "type": "integer", "minimum": 16, "maximum": 8192, "multipleOf": 2, "default": 1920 },
+        "height": { "type": "integer", "minimum": 16, "maximum": 8192, "multipleOf": 2, "default": 1080 },
+        "fps": { "type": "number", "minimum": 1, "maximum": 240, "default": 24 },
+        "duration_s": { "type": "number", "exclusiveMinimum": 0, "maximum": 600 }
+      }
+    },
+
+    "gltf": {
+      "type": "object",
+      "description": "Geometry for the shot (.gltf or .glb, glTF 2.0). Cameras and lights inside it are ignored.",
+      "required": ["uri"],
+      "additionalProperties": false,
+      "properties": {
+        "uri": { "$ref": "#/$defs/uri" },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+
+    "licence": {
+      "type": "object",
+      "required": ["name", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "SPDX id where one exists, e.g. CC0-1.0." },
+        "source": { "type": "string", "minLength": 1, "description": "Where it came from, e.g. Poly Haven." },
+        "url": { "type": "string" },
+        "author": { "type": "string" }
+      }
+    },
+
+    "colorFallback": {
+      "type": "object",
+      "required": ["type", "color"],
+      "additionalProperties": false,
+      "properties": { "type": { "const": "color" }, "color": { "$ref": "#/$defs/color" } }
+    },
+    "skyFallback": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "sky" },
+        "sun_elevation_deg": { "type": "number", "minimum": -90, "maximum": 90, "default": 35 },
+        "sun_azimuth_deg": { "type": "number", "minimum": -360, "maximum": 360, "default": 135 }
+      }
+    },
+    "primitiveFallback": {
+      "type": "object",
+      "required": ["type", "shape"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "primitive" },
+        "shape": { "$ref": "#/$defs/shape" },
+        "size": { "$ref": "#/$defs/size3", "default": [1, 1, 1] },
+        "color": { "$ref": "#/$defs/color", "default": "#808080" }
+      }
+    },
+
+    "asset": {
+      "description": "A downloaded file. Every asset carries a licence record and a procedural fallback.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["id", "type", "uri", "licence", "fallback"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "type": { "const": "hdri" },
+            "uri": { "$ref": "#/$defs/uri" },
+            "sha256": { "$ref": "#/$defs/sha256" },
+            "licence": { "$ref": "#/$defs/licence" },
+            "fallback": { "oneOf": [{ "$ref": "#/$defs/skyFallback" }, { "$ref": "#/$defs/colorFallback" }] }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["id", "type", "uri", "licence", "fallback"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "type": { "const": "texture" },
+            "uri": { "$ref": "#/$defs/uri" },
+            "sha256": { "$ref": "#/$defs/sha256" },
+            "licence": { "$ref": "#/$defs/licence" },
+            "fallback": { "$ref": "#/$defs/colorFallback" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["id", "type", "uri", "licence", "fallback"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "type": { "const": "model" },
+            "uri": { "$ref": "#/$defs/uri" },
+            "sha256": { "$ref": "#/$defs/sha256" },
+            "licence": { "$ref": "#/$defs/licence" },
+            "fallback": { "$ref": "#/$defs/primitiveFallback" }
+          }
+        }
+      ]
+    },
+
+    "world": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "sky" },
+            "sun_elevation_deg": { "type": "number", "minimum": -90, "maximum": 90, "default": 35 },
+            "sun_azimuth_deg": { "type": "number", "minimum": -360, "maximum": 360, "default": 135 },
+            "strength": { "$ref": "#/$defs/strength", "default": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "asset"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "hdri" },
+            "asset": { "$ref": "#/$defs/id" },
+            "rotation_deg": { "type": "number", "minimum": -360, "maximum": 360, "default": 0 },
+            "strength": { "$ref": "#/$defs/strength", "default": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "color"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "color" },
+            "color": { "$ref": "#/$defs/color" },
+            "strength": { "$ref": "#/$defs/strength", "default": 1 }
+          }
+        }
+      ]
+    },
+
+    "camera": {
+      "type": "object",
+      "required": ["path"],
+      "additionalProperties": false,
+      "properties": {
+        "lens_mm": { "type": "number", "minimum": 1, "maximum": 2000, "default": 35 },
+        "sensor_mm": {
+          "type": "number", "minimum": 1, "maximum": 200, "default": 36,
+          "description": "Sensor size along the side chosen by sensor_fit."
+        },
+        "sensor_fit": { "enum": ["auto", "horizontal", "vertical"], "default": "auto" },
+        "f_stop": {
+          "type": ["number", "null"], "minimum": 0.5, "maximum": 128, "default": null,
+          "description": "null means everything is in focus."
+        },
+        "focus_distance_m": {
+          "type": "number", "exclusiveMinimum": 0, "maximum": 1000000,
+          "description": "If absent, focus is on the look_at point."
+        },
+        "shutter_angle_deg": { "type": "number", "minimum": 0, "maximum": 360, "default": 180 },
+        "clip_near_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000, "default": 0.05 },
+        "clip_far_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000, "default": 1000 },
+        "path": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/cameraKeyframe" } }
+      }
+    },
+    "cameraKeyframe": {
+      "type": "object",
+      "description": "Needs exactly one of look_at or rotation_deg.",
+      "required": ["t", "position"],
+      "additionalProperties": false,
+      "properties": {
+        "t": { "$ref": "#/$defs/time" },
+        "position": { "$ref": "#/$defs/vec3" },
+        "look_at": { "$ref": "#/$defs/vec3" },
+        "roll_deg": { "type": "number", "minimum": -360, "maximum": 360, "description": "Only with look_at." },
+        "rotation_deg": { "$ref": "#/$defs/vec3" },
+        "lens_mm": { "type": "number", "minimum": 1, "maximum": 2000 },
+        "focus_distance_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000 },
+        "interpolation": { "$ref": "#/$defs/interpolation", "default": "ease" }
+      }
+    },
+
+    "light": {
+      "description": "At most one of color or temperature_k; white if neither is given.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["id", "type"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "type": { "const": "sun" },
+            "elevation_deg": { "type": "number", "minimum": -90, "maximum": 90, "default": 35 },
+            "azimuth_deg": { "type": "number", "minimum": -360, "maximum": 360, "default": 135 },
+            "angular_size_deg": { "type": "number", "minimum": 0, "maximum": 90, "default": 0.53 },
+            "irradiance_w_m2": { "$ref": "#/$defs/strength", "default": 3 },
+            "color": { "$ref": "#/$defs/color" },
+            "temperature_k": { "$ref": "#/$defs/kelvin" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["id", "type", "position", "power_w"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "type": { "const": "point" },
+            "position": { "$ref": "#/$defs/vec3" },
+            "power_w": { "$ref": "#/$defs/strength" },
+            "radius_m": { "type": "number", "minimum": 0, "maximum": 1000, "default": 0.05 },
+            "color": { "$ref": "#/$defs/color" },
+            "temperature_k": { "$ref": "#/$defs/kelvin" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["id", "type", "position", "look_at", "power_w"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "type": { "const": "spot" },
+            "position": { "$ref": "#/$defs/vec3" },
+            "look_at": { "$ref": "#/$defs/vec3" },
+            "power_w": { "$ref": "#/$defs/strength" },
+            "radius_m": { "type": "number", "minimum": 0, "maximum": 1000, "default": 0.05 },
+            "cone_deg": { "type": "number", "minimum": 1, "maximum": 180, "default": 45 },
+            "softness": { "$ref": "#/$defs/unit", "default": 0.15 },
+            "color": { "$ref": "#/$defs/color" },
+            "temperature_k": { "$ref": "#/$defs/kelvin" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["id", "type", "position", "look_at", "power_w"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "type": { "const": "area" },
+            "position": { "$ref": "#/$defs/vec3" },
+            "look_at": { "$ref": "#/$defs/vec3" },
+            "power_w": { "$ref": "#/$defs/strength" },
+            "width_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000, "default": 1 },
+            "height_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000, "default": 1 },
+            "color": { "$ref": "#/$defs/color" },
+            "temperature_k": { "$ref": "#/$defs/kelvin" }
+          }
+        }
+      ]
+    },
+
+    "material": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "color": { "$ref": "#/$defs/color", "default": "#808080" },
+        "roughness": { "$ref": "#/$defs/unit", "default": 0.5 },
+        "metallic": { "$ref": "#/$defs/unit", "default": 0 },
+        "color_texture": { "$ref": "#/$defs/id" },
+        "roughness_texture": { "$ref": "#/$defs/id" },
+        "normal_texture": { "$ref": "#/$defs/id" }
+      }
+    },
+    "object": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["id", "type", "shape"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "type": { "const": "primitive" },
+            "shape": { "$ref": "#/$defs/shape" },
+            "size": { "$ref": "#/$defs/size3", "default": [1, 1, 1] },
+            "position": { "$ref": "#/$defs/vec3", "default": [0, 0, 0] },
+            "rotation_deg": { "$ref": "#/$defs/vec3", "default": [0, 0, 0] },
+            "scale": { "$ref": "#/$defs/size3", "default": [1, 1, 1] },
+            "material": { "$ref": "#/$defs/material", "default": {} }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["id", "type", "asset"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "type": { "const": "model" },
+            "asset": { "$ref": "#/$defs/id" },
+            "position": { "$ref": "#/$defs/vec3", "default": [0, 0, 0] },
+            "rotation_deg": { "$ref": "#/$defs/vec3", "default": [0, 0, 0] },
+            "scale": { "$ref": "#/$defs/size3", "default": [1, 1, 1] }
+          }
+        }
+      ]
+    },
+
+    "motionTrack": {
+      "type": "object",
+      "description": "Moves one thing: exactly one of object (an id in objects) or node (a node name in the glTF).",
+      "required": ["keyframes"],
+      "additionalProperties": false,
+      "properties": {
+        "object": { "$ref": "#/$defs/id" },
+        "node": { "type": "string", "minLength": 1 },
+        "keyframes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/motionKeyframe" } }
+      }
+    },
+    "motionKeyframe": {
+      "type": "object",
+      "description": "Needs at least one of position, rotation_deg or scale.",
+      "required": ["t"],
+      "additionalProperties": false,
+      "properties": {
+        "t": { "$ref": "#/$defs/time" },
+        "position": { "$ref": "#/$defs/vec3" },
+        "rotation_deg": { "$ref": "#/$defs/vec3" },
+        "scale": { "$ref": "#/$defs/size3" },
+        "interpolation": { "$ref": "#/$defs/interpolation", "default": "linear" }
+      }
+    },
+
+    "post": {
+      "type": "object",
+      "description": "Finishing amounts. 0 switches an effect off.",
+      "additionalProperties": false,
+      "properties": {
+        "grain": { "$ref": "#/$defs/unit", "default": 0 },
+        "vignette": { "$ref": "#/$defs/unit", "default": 0 },
+        "lens_distortion": {
+          "type": "number", "minimum": -1, "maximum": 1, "default": 0,
+          "description": "Negative is barrel, positive is pincushion."
+        },
+        "chromatic_aberration": { "$ref": "#/$defs/unit", "default": 0 },
+        "halation": { "$ref": "#/$defs/unit", "default": 0 },
+        "bloom": { "$ref": "#/$defs/unit", "default": 0 },
+        "sharpen": { "$ref": "#/$defs/unit", "default": 0 }
+      }
+    }
+  }
+}

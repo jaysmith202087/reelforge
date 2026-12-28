@@ -1,0 +1,6 @@
+{
+  "format": "reelforge-scene",
+  "version": 0,
+  "clip": { "duration_s": 2 },
+  "camera": { "path": [{ "t": 0, "position": [4, 1.6, 5], "look_at": [0, 0.5, 0] }] }
+}
