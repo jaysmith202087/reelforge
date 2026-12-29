@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from reelforge import __version__
+from reelforge.blender import SMOKE_SCENE, BlenderError, FrameSettings, render_frame
 from reelforge.paths import project_paths
 from reelforge.scene_file import Issue, SceneFileError, validate_file
 from reelforge.tools import check_tools
@@ -22,9 +23,12 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         print(json.dumps([{**s.__dict__, "found": s.found} for s in statuses], indent=2))
     else:
         for s in statuses:
-            mark = "ok " if s.found else ("MISSING" if s.required else "missing (optional for now)")
-            print(f"{s.name:8} {mark:10} {s.path or ''} {s.version or ''}".rstrip())
-            if not s.found:
+            mark = "MISSING" if not s.found else "PROBLEM" if s.problem else "ok"
+            via = " (pip bpy, tests only)" if s.kind == "bpy" else ""
+            print(f"{s.name:8} {mark:10} {s.path or ''} {s.version or ''}".rstrip() + via)
+            if s.problem:
+                print(f"         {s.problem}")
+            if not s.ok:
                 print(f"         hint: {s.hint}")
     return 0 if all(s.ok for s in statuses) else 1
 
@@ -62,6 +66,35 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     return 0 if all(ok for _, ok, _ in report) else 1
 
 
+def _size(text: str) -> tuple[int, int]:
+    try:
+        w, h = (int(n) for n in text.lower().split("x"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected WIDTHxHEIGHT, got {text!r}") from None
+    return w, h
+
+
+def _cmd_smoke(args: argparse.Namespace) -> int:
+    out = args.out or project_paths().renders / "smoke.png"
+    try:
+        settings = FrameSettings(*args.size, samples=args.samples)
+        result = render_frame(
+            SMOKE_SCENE, out, settings, timeout=args.timeout,
+            on_log=(lambda line: print(line, file=sys.stderr)) if args.verbose else None,
+        )
+    except (BlenderError, ValueError) as exc:
+        print(f"smoke render failed: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result.as_dict(), indent=2))
+    else:
+        print(
+            f"{result.path}: {result.width}x{result.height}, {settings.samples} samples, "
+            f"Blender {result.blender_version}, rendered in {result.render_seconds:.1f} s"
+        )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="reelforge", description=__doc__)
     p.add_argument("--version", action="version", version=f"reelforge {__version__}")
@@ -78,6 +111,14 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--strict", action="store_true", help="treat warnings as errors")
     v.add_argument("--json", action="store_true")
     v.set_defaults(func=_cmd_validate)
+    s = sub.add_parser("smoke", help="render one small test frame to check Blender works")
+    s.add_argument("--out", type=Path, help="PNG to write (default: smoke.png in renders folder)")
+    s.add_argument("--size", type=_size, default=(480, 270), metavar="WxH")
+    s.add_argument("--samples", type=int, default=16)
+    s.add_argument("--timeout", type=float, default=300, help="seconds before giving up")
+    s.add_argument("--verbose", action="store_true", help="show Blender's own output")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=_cmd_smoke)
     return p
 
 

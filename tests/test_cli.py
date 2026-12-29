@@ -33,8 +33,7 @@ def test_doctor_json_lists_tools(capsys):
     code = main(["doctor", "--json"])
     data = json.loads(capsys.readouterr().out)
     assert {d["name"] for d in data} == {"blender", "ffmpeg"}
-    ffmpeg = next(d for d in data if d["name"] == "ffmpeg")
-    assert code == (0 if ffmpeg["found"] else 1)
+    assert code == (0 if all(d["found"] and not d["problem"] for d in data) else 1)
 
 
 def test_python_dash_m():

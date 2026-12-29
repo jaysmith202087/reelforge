@@ -29,14 +29,16 @@ cd editor && npm install
 ruff check .
 python scripts/check_headers.py   # every source file starts with the MIT SPDX header
 pytest
+reelforge smoke                   # renders one small frame with Blender
 cd editor && npm run build && npm test
 ```
 
-A draft render smoke test joins the gate once the Blender runner lands (roadmap Day 3).
+Without Blender installed, `pip install -e ".[dev,bpy]"` (Python 3.13) and set
+`REELFORGE_BPY_PYTHON` to that Python; see [docs/blender-runner.md](docs/blender-runner.md).
 
 ## Rules
 
-- **Licensing.** Blender (GPL) and ffmpeg are always called as separate programs via `subprocess`, never imported, linked or vendored. Do not copy GPL code into the repo. The pip `bpy` module may be used in tests/CI only.
+- **Licensing.** Blender (GPL) and ffmpeg are always called as separate programs via `subprocess`, never linked or vendored. Only the scripts in `reelforge/blender_scripts/`, which run inside Blender, import `bpy`; a test checks this. Do not copy GPL code into the repo. The pip `bpy` module may be used in tests/CI only.
 - **Headers.** New `.py`/`.ts` files start with:
   `SPDX-License-Identifier: MIT` and `Copyright (c) 2026 Jared Smith and ReelForge contributors` (in a comment). `python scripts/check_headers.py --fix` adds them.
 - **Assets.** No footage, model weights or large binaries in git. Assets are fetched on demand into `assets/cache/` with a licence record (source, licence, URL); every asset use needs a procedural/offline fallback.

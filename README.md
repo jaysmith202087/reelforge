@@ -28,11 +28,13 @@ python -m pip install -e ".[dev]"
 reelforge doctor      # finds Blender and ffmpeg (run as separate programs)
 reelforge paths       # shows recipe, asset cache and render folders
 reelforge validate examples/scenes/*.scene.json   # checks scene files
+reelforge smoke       # renders one small test frame with Blender (4.2 or newer)
 pytest
 cd editor && npm install && npm run dev   # Three.js preview at http://127.0.0.1:5173
 ```
 
 Scene files are described in [docs/scene-format.md](docs/scene-format.md).
+Running Blender is described in [docs/blender-runner.md](docs/blender-runner.md).
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout and the quality gate.
 
 ## Quality goal

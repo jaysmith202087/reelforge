@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-28 (Day 3): Blender runner: `reelforge.blender.render_frame` runs a build script in a separate Blender process and renders one Cycles CPU frame to PNG, with timeout, log capture, error reports and safe output replacement; `reelforge smoke` test render; `docs/blender-runner.md`. Blender is now required in `reelforge doctor` (4.2+), is also found in the usual install folders, and `REELFORGE_BPY_PYTHON` selects pip `bpy` for tests. New optional extra `bpy`; `opencv-python-headless` (Apache-2.0) added to `dev`.
+
 - 2026-12-27 (Day 2): Scene file format v0: JSON Schema (`reelforge/schemas/scene-v0.schema.json`) covering clip, glTF reference, assets with licence and fallback, world, camera path, lights, objects, motion and finishing; `reelforge.scene_file` (strict JSON reading, validation with field paths, defaults filled from the schema, glTF/GLB checks, safe file paths); `reelforge validate`; two example scenes; `docs/scene-format.md`. New dependency: `jsonschema` (MIT).
 
 - 2026-12-26 (Day 1): Repo layout (`reelforge/`, `editor/`, `recipes/`, `assets/`, `docs/`, `scripts/`, `tests/`), `pyproject.toml` with `reelforge` console script, CLI `reelforge --version | doctor | paths`, tool discovery for Blender/ffmpeg (`REELFORGE_BLENDER`, `REELFORGE_FFMPEG`), path config (`REELFORGE_CACHE`, `REELFORGE_RENDERS`), MIT header checker, CONTRIBUTING.md, architecture doc, Vite + TypeScript + Three.js editor with placeholder scene and physical-lens FOV conversion, pytest and vitest suites.

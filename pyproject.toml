@@ -13,7 +13,9 @@ authors = [{ name = "Jared Smith" }]
 dependencies = ["jsonschema>=4.21"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5"]
+dev = ["pytest>=8", "ruff>=0.5", "opencv-python-headless>=4.9"]
+# Tests and CI only: Blender as a pip module (GPL, about 1 GB, one Python version per release).
+bpy = ["bpy>=5.1,<6; python_version == '3.13'"]
 
 [project.scripts]
 reelforge = "reelforge.cli:main"
@@ -22,7 +24,7 @@ reelforge = "reelforge.cli:main"
 include = ["reelforge*"]
 
 [tool.setuptools.package-data]
-reelforge = ["schemas/*.json"]
+reelforge = ["schemas/*.json", "blender_scripts/*.py"]
 
 [tool.ruff]
 line-length = 100
