@@ -23,6 +23,23 @@ reelforge smoke                 # writes renders/smoke.png (480x270, 16 samples)
 reelforge smoke --verbose       # with Blender's own output
 ```
 
+## Rendering a scene file
+
+```bash
+reelforge still examples/scenes/courtyard.scene.json --scale 0.5 --samples 32
+```
+
+This writes the first frame to the renders folder (`--out` picks another file). `--scale` changes
+the size and keeps the framing. Missing assets are listed and replaced by their fallbacks. In
+Python: `reelforge.scene_render.render_still(scene, out)`.
+
+How it works: `reelforge.scene_render` loads the scene with every default filled in, and
+`reelforge.gltf_prep` writes a cleaned temporary copy of each glTF (no cameras, lights or
+animations; unique node names, so motion tracks find their object). `build_scene.py` then builds it
+inside Blender, with `rf_math.py` and `rf_shapes.py` holding the parts that do not need Blender.
+
+Not used yet: motion after the start of the clip, `shutter_angle_deg` and `post`.
+
 ## Rendering a frame from Python
 
 ```python
@@ -51,4 +68,5 @@ sets `bpy.context.scene.camera`. It may import files next to it. See
 `pip install -e ".[dev,bpy]"` adds the pip `bpy` module (GPL, about 1 GB, Python 3.13 only).
 Render tests run with `bpy` and with an installed `blender`, and skip whichever is missing.
 `REELFORGE_REQUIRE_RENDER=bpy` (or `cli`, or `bpy,cli`) makes a missing one fail instead.
+Ubuntu's `blender` package also needs `python3-numpy`, or glTF import fails.
 To use `bpy` for `reelforge smoke`, set `REELFORGE_BPY_PYTHON` to that Python.

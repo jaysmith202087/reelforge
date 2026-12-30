@@ -37,7 +37,7 @@ The smallest valid file:
 | Key | What it holds |
 |-----|---------------|
 | `clip` | Size in pixels (even numbers, because H.264 needs them), `fps`, `duration_s` |
-| `gltf` | Optional `.gltf` or `.glb` geometry. Cameras and lights inside it are ignored: the sidecar decides |
+| `gltf` | Optional `.gltf` or `.glb` geometry. Cameras, lights and animations inside it are ignored: the sidecar decides |
 | `assets` | Downloaded HDRIs, textures and models, each with a licence record and a fallback |
 | `world` | Background and ambient light: `sky`, `hdri` or `color` |
 | `camera` | Lens, sensor, f-stop, shutter angle and the camera path |
@@ -57,6 +57,7 @@ The smallest valid file:
   keyframe without them uses the camera's own value.
 - `f_stop: null` (the default) keeps everything sharp. With an f-stop, focus is
   `focus_distance_m`, or the `look_at` point if that is absent.
+- `roll_deg` turns the camera anticlockwise as seen from behind it, like `rotation_deg` Z.
 - `sensor_fit: "auto"` applies `sensor_mm` to the longer image side, as Blender does.
 - `shutter_angle_deg: 180` exposes for half of each frame. 0 turns motion blur off.
 
@@ -76,7 +77,17 @@ The smallest valid file:
 - `power_w` is radiant watts as in Blender, and `irradiance_w_m2` is the sun's strength.
 - Give `color` or `temperature_k`, not both. White is used if neither is set.
 - `world` of type `sky` draws the sky without direct sunlight. Add a `sun` light for shadows,
-  normally with the same elevation and azimuth.
+  normally with the same elevation and azimuth. At `strength` 1 the sky matches a sun of 3 W/m²,
+  the default `irradiance_w_m2`.
+- `temperature_k` changes the tint, not the amount of light. A `color` darker than white also
+  dims the light.
+- `point`, `spot` and `area` lights show up in reflections but not as shapes in the shot.
+
+### HDRI worlds
+
+At `rotation_deg` 0 the middle of the image faces +X (azimuth 90), as in Three.js. Positive values
+turn it clockwise seen from above, like an azimuth. A `sky` fallback uses its own sun azimuth and
+ignores `rotation_deg`; the world's `strength` applies to both.
 
 ### Objects
 
@@ -84,12 +95,23 @@ The smallest valid file:
 `position`. A `plane` lies flat facing up and ignores the height. Cylinders and cones stand
 along Y.
 
+A primitive's textures use the same UVs as the matching Three.js geometry, covering each shape once.
+
+- `color_texture` replaces `color`, and `roughness_texture` replaces `roughness` (green channel,
+  read as plain numbers). `normal_texture` is an OpenGL normal map (green is up).
+- When a texture file is missing, its fallback colour is used instead. For roughness that is the
+  green value (`#808080` is about 0.5); a missing normal map leaves the surface flat.
+
+When a model file is missing, its fallback shape stands on the object's `position`, because models
+normally have their origin at the base.
+
 ### Files
 
 - `uri` is relative to the scene file's folder. `cache:polyhaven/x.hdr` looks in the asset cache.
 - Absolute paths, `..`, web addresses and links that leave the folder are rejected, so a scene
   someone sends you cannot read other files on your computer.
 - A missing glTF is an error. A missing asset is a warning, because its `fallback` is used.
+- Cameras, lights and animations inside a glTF are ignored, and only its default scene is used.
 - `sha256` is optional and is checked when present.
 
 ## Validation

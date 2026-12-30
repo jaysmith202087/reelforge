@@ -74,7 +74,7 @@
 
     "gltf": {
       "type": "object",
-      "description": "Geometry for the shot (.gltf or .glb, glTF 2.0). Cameras and lights inside it are ignored.",
+      "description": "Geometry for the shot (.gltf or .glb, glTF 2.0). Cameras, lights and animations inside it are ignored.",
       "required": ["uri"],
       "additionalProperties": false,
       "properties": {

@@ -11,9 +11,10 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from reelforge import __version__
-from reelforge.blender import SMOKE_SCENE, BlenderError, FrameSettings, render_frame
+from reelforge.blender import SMOKE_SCENE, BlenderError, FrameResult, FrameSettings, render_frame
 from reelforge.paths import project_paths
 from reelforge.scene_file import Issue, SceneFileError, validate_file
+from reelforge.scene_render import render_still
 from reelforge.tools import check_tools
 
 
@@ -74,24 +75,53 @@ def _size(text: str) -> tuple[int, int]:
     return w, h
 
 
+def _log_to_stderr(line: str) -> None:
+    print(line, file=sys.stderr)
+
+
+def _print_frame(result: FrameResult, samples: int) -> None:
+    print(
+        f"{result.path}: {result.width}x{result.height}, {samples} samples, "
+        f"Blender {result.blender_version}, rendered in {result.render_seconds:.1f} s"
+    )
+
+
+def _cmd_still(args: argparse.Namespace) -> int:
+    name = args.scene.name.removesuffix(".json").removesuffix(".scene")
+    out = args.out or project_paths().renders / f"{name}.png"
+    try:
+        result = render_still(
+            args.scene, out, scale=args.scale, samples=args.samples, timeout=args.timeout,
+            on_log=_log_to_stderr if args.verbose else None,
+        )  # fmt: skip
+    except (BlenderError, ValueError) as exc:
+        print(f"still render failed: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        warnings = [i.as_dict() for i in result.warnings]
+        print(json.dumps({**result.frame.as_dict(), "warnings": warnings}, indent=2))
+    else:
+        for issue in result.warnings:
+            print(issue, file=sys.stderr)
+        _print_frame(result.frame, args.samples)
+    return 0
+
+
 def _cmd_smoke(args: argparse.Namespace) -> int:
     out = args.out or project_paths().renders / "smoke.png"
     try:
         settings = FrameSettings(*args.size, samples=args.samples)
         result = render_frame(
             SMOKE_SCENE, out, settings, timeout=args.timeout,
-            on_log=(lambda line: print(line, file=sys.stderr)) if args.verbose else None,
-        )
+            on_log=_log_to_stderr if args.verbose else None,
+        )  # fmt: skip
     except (BlenderError, ValueError) as exc:
         print(f"smoke render failed: {exc}", file=sys.stderr)
         return 1
     if args.json:
         print(json.dumps(result.as_dict(), indent=2))
     else:
-        print(
-            f"{result.path}: {result.width}x{result.height}, {settings.samples} samples, "
-            f"Blender {result.blender_version}, rendered in {result.render_seconds:.1f} s"
-        )
+        _print_frame(result, settings.samples)
     return 0
 
 
@@ -111,6 +141,15 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--strict", action="store_true", help="treat warnings as errors")
     v.add_argument("--json", action="store_true")
     v.set_defaults(func=_cmd_validate)
+    st = sub.add_parser("still", help="render the first frame of a scene file with Blender")
+    st.add_argument("scene", type=Path, metavar="scene.json")
+    st.add_argument("--out", type=Path, help="PNG to write (default: in the renders folder)")
+    st.add_argument("--scale", type=float, default=1.0, help="size relative to the clip, e.g. 0.5")
+    st.add_argument("--samples", type=int, default=32)
+    st.add_argument("--timeout", type=float, default=600, help="seconds before giving up")
+    st.add_argument("--verbose", action="store_true", help="show Blender's own output")
+    st.add_argument("--json", action="store_true")
+    st.set_defaults(func=_cmd_still)
     s = sub.add_parser("smoke", help="render one small test frame to check Blender works")
     s.add_argument("--out", type=Path, help="PNG to write (default: smoke.png in renders folder)")
     s.add_argument("--size", type=_size, default=(480, 270), metavar="WxH")

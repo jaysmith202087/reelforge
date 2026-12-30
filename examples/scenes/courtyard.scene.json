@@ -30,7 +30,7 @@
     { "id": "doorway", "type": "area", "position": [-3, 2.2, 1], "look_at": [0, 0.5, 0], "power_w": 60, "height_m": 2, "temperature_k": 3000 }
   ],
   "objects": [
-    { "id": "ground", "type": "primitive", "shape": "plane", "size": [40, 1, 40], "material": { "color": "#6b6b66", "roughness": 0.95 } },
+    { "id": "ground", "type": "primitive", "shape": "plane", "size": [1000, 1, 1000], "material": { "color": "#6b6b66", "roughness": 0.95 } },
     { "id": "ball", "type": "primitive", "shape": "sphere", "size": [0.6, 0.6, 0.6], "position": [1.1, 0.3, 0.8], "material": { "color": "#c9ccd1", "roughness": 0.2, "metallic": 1 } },
     { "id": "crate", "type": "primitive", "shape": "cube", "size": [0.5, 0.5, 0.5], "position": [-1.1, 0.25, 0.9], "material": { "color": "#8a6a45" } }
   ],

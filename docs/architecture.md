@@ -22,7 +22,8 @@ External programs are discovered by `reelforge.tools` (`reelforge doctor`), with
 `REELFORGE_BLENDER` / `REELFORGE_FFMPEG` overrides. Project locations come from
 `reelforge.paths` (`reelforge paths`), with `REELFORGE_CACHE` / `REELFORGE_RENDERS` overrides.
 `reelforge.blender` starts Blender with a job file, runs a build script inside it and reads back the
-frame ([blender-runner.md](blender-runner.md)).
+frame ([blender-runner.md](blender-runner.md)). `reelforge.scene_render` uses it to turn a scene file
+into a picture (`reelforge still`).
 The editor converts physical lens settings (focal length, sensor width, sensor fit) to a
 Three.js vertical FOV in `editor/src/camera.ts`, mirroring Blender's sensor-fit rules so
 both renderers frame the same shot.

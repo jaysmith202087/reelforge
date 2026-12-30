@@ -410,6 +410,24 @@ def _hash_matches(path: Path, item: dict[str, Any]) -> bool:
         return hashlib.file_digest(fh, "sha256").hexdigest() == item["sha256"]
 
 
+def _gltf_link_problems(doc: dict[str, Any], folder: Path) -> list[str]:
+    """Problems with the buffer and image files a glTF points to."""
+    problems = []
+    for group in ("buffers", "images"):
+        for item in _dicts(doc.get(group)):
+            uri = item.get("uri")
+            if not isinstance(uri, str) or uri.startswith("data:"):
+                continue
+            try:
+                found = resolve_uri(unquote(uri), folder).is_file()
+                problem = None if found else "file not found"
+            except (OSError, ValueError) as exc:
+                problem = str(exc)
+            if problem:
+                problems.append(f"{group} entry {uri!r}: {problem}")
+    return problems
+
+
 def _gltf_issues(scene: dict[str, Any], base: Path, cache: Path | None) -> list[Issue]:
     def error(path: str, message: str) -> Issue:
         return Issue("error", path, message)
@@ -424,19 +442,7 @@ def _gltf_issues(scene: dict[str, Any], base: Path, cache: Path | None) -> list[
     except (OSError, ValueError) as exc:
         return [error("gltf.uri", f"{ref['uri']}: {exc}")]
 
-    for group in ("buffers", "images"):
-        for item in _dicts(doc.get(group)):
-            uri = item.get("uri")
-            if not isinstance(uri, str) or uri.startswith("data:"):
-                continue
-            try:
-                found = resolve_uri(unquote(uri), path.parent).is_file()
-                problem = None if found else "file not found"
-            except (OSError, ValueError) as exc:
-                problem = str(exc)
-            if problem:
-                issues.append(error("gltf.uri", f"{group} entry {uri!r}: {problem}"))
-
+    issues += [error("gltf.uri", p) for p in _gltf_link_problems(doc, path.parent)]
     names = [node.get("name") for node in _dicts(doc.get("nodes"))]
     for n, track in enumerate(scene["motion"]):
         if "node" in track and (count := names.count(track["node"])) != 1:
@@ -456,6 +462,9 @@ def _file_issues(scene: dict[str, Any], base: Path, cache: Path | None) -> list[
                 issues.append(Issue("warning", f"{where}.uri", note))
             elif not _hash_matches(path, asset):
                 issues.append(Issue("error", f"{where}.sha256", "does not match the file"))
+            elif asset["type"] == "model":
+                problems = _gltf_link_problems(read_gltf(path), path.parent)
+                issues += [Issue("error", f"{where}.uri", p) for p in problems]
         except (OSError, ValueError) as exc:
             issues.append(Issue("error", f"{where}.uri", str(exc)))
     return issues
@@ -489,8 +498,10 @@ def validate_file(path: Path, check_files: bool = True, cache: Path | None = Non
     return validate(read_json(path), path.parent if check_files else None, cache)
 
 
-def load_scene(path: Path, check_files: bool = True, cache: Path | None = None) -> dict[str, Any]:
-    """Read a scene file and return it normalised, or raise :class:`SceneFileError`."""
+def load_scene_issues(
+    path: Path, check_files: bool = True, cache: Path | None = None
+) -> tuple[dict[str, Any], list[Issue]]:
+    """Like :func:`load_scene`, but also returns the warnings."""
     path = Path(path)
     scene = read_json(path)
     issues = validate(scene, path.parent if check_files else None, cache)
@@ -498,4 +509,9 @@ def load_scene(path: Path, check_files: bool = True, cache: Path | None = None) 
     if errors:
         lines = "\n".join(f"  {i}" for i in errors)
         raise SceneFileError(f"{path} is not a valid scene file:\n{lines}", issues)
-    return normalise(scene)
+    return normalise(scene), issues
+
+
+def load_scene(path: Path, check_files: bool = True, cache: Path | None = None) -> dict[str, Any]:
+    """Read a scene file and return it normalised, or raise :class:`SceneFileError`."""
+    return load_scene_issues(path, check_files, cache)[0]
