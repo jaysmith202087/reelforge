@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Jared Smith and ReelForge contributors
-"""Run Blender as a separate program and get a rendered frame back.
+"""Run Blender as a separate program and get rendered frames back.
 
 This module never imports ``bpy``. It writes a job file, starts Blender on
 ``blender_scripts/driver.py`` and reads a result file. The driver loads a *build script*
@@ -30,6 +30,9 @@ DRIVER = SCRIPTS_DIR / "driver.py"
 SMOKE_SCENE = SCRIPTS_DIR / "smoke_scene.py"
 LOG_TAIL_LINES = 30
 MAX_SIDE = 16384
+MAX_FRAME = 1_000_000  # Blender's own limit is a little higher
+FRAME_MARK = "reelforge-frame"  # printed by driver.py after each frame
+FRAME_NAME = "frame_{:06d}.png"
 
 
 class BlenderError(RuntimeError):
@@ -77,6 +80,28 @@ class FrameResult:
 
     def as_dict(self) -> dict[str, Any]:
         return {**asdict(self), "path": str(self.path)}
+
+
+@dataclass(frozen=True)
+class SequenceResult:
+    folder: Path
+    frames: range
+    width: int
+    height: int
+    blender_version: str
+    frame_seconds: list[float]  # render time of each frame
+
+    @property
+    def render_seconds(self) -> float:
+        return sum(self.frame_seconds)
+
+    @property
+    def paths(self) -> list[Path]:
+        return [frame_path(self.folder, n) for n in self.frames]
+
+
+def frame_path(folder: Path, frame: int) -> Path:
+    return folder / FRAME_NAME.format(frame)
 
 
 def find_blender(env: Mapping[str, str] | None = None) -> ToolStatus:
@@ -167,6 +192,52 @@ def png_size(path: Path) -> tuple[int, int]:
     return struct.unpack(">II", head[16:24])
 
 
+def _run_job(
+    build_script: Path,
+    frames: Mapping[int, Path],
+    settings: FrameSettings,
+    params: Mapping[str, Any] | None,
+    blender: ToolStatus | None,
+    timeout: float | None,
+    on_log: Callable[[str], None] | None,
+) -> dict[str, Any]:
+    """Render frame numbers to PNG paths in one Blender run, check them, return the result."""
+    if not build_script.is_file():
+        raise BlenderError(f"build script not found: {build_script}")
+    blender = blender or find_blender()
+    with tempfile.TemporaryDirectory(prefix="reelforge-") as tmp:
+        job_file, result_file = Path(tmp, "job.json"), Path(tmp, "result.json")
+        job = {
+            "build_script": str(build_script),
+            "params": dict(params or {}),
+            "settings": asdict(settings),
+            "frames": [{"frame": n, "path": str(p)} for n, p in frames.items()],
+            "result": str(result_file),
+        }
+        job_file.write_text(json.dumps(job), encoding="utf-8")
+        code, log = run_process(
+            script_command(blender, DRIVER, [str(job_file)]), timeout=timeout, on_log=on_log
+        )
+        try:
+            result = json.loads(result_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise BlenderError(
+                f"Blender stopped without a result (exit code {code}). Last output:\n{log}", log
+            ) from None
+    if not result["ok"]:
+        raise BlenderError(f"{result['error']}\n{result['traceback']}".rstrip(), log)
+    for number, path in frames.items():
+        try:
+            size = png_size(path)
+        except (OSError, ValueError) as exc:
+            raise BlenderError(f"Blender wrote no usable frame {number}: {exc}", log) from exc
+        if size != (settings.width, settings.height):
+            raise BlenderError(
+                f"frame {number} is {size[0]}x{size[1]}, not the size asked for", log
+            )
+    return result
+
+
 def render_frame(
     build_script: Path | str,
     out: Path | str,
@@ -183,42 +254,15 @@ def render_frame(
     ``out`` is only replaced once a complete frame exists.
     """
     settings = settings or FrameSettings()
-    build_script = Path(build_script).resolve()
     out = Path(out).resolve()
-    if not build_script.is_file():
-        raise BlenderError(f"build script not found: {build_script}")
     if out.suffix.lower() != ".png":
         raise ValueError(f"output must be a .png file, got {out.name!r}")
-    blender = blender or find_blender()
-
     with tempfile.TemporaryDirectory(prefix="reelforge-") as tmp:
-        job_file, result_file = Path(tmp, "job.json"), Path(tmp, "result.json")
         frame_file = Path(tmp, "frame.png")
-        job = {
-            "build_script": str(build_script),
-            "params": dict(params or {}),
-            "settings": asdict(settings),
-            "output": str(frame_file),
-            "result": str(result_file),
-        }
-        job_file.write_text(json.dumps(job), encoding="utf-8")
-        code, log = run_process(
-            script_command(blender, DRIVER, [str(job_file)]), timeout=timeout, on_log=on_log
-        )
-        try:
-            result = json.loads(result_file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raise BlenderError(
-                f"Blender stopped without a result (exit code {code}). Last output:\n{log}", log
-            ) from None
-        if not result["ok"]:
-            raise BlenderError(f"{result['error']}\n{result['traceback']}".rstrip(), log)
-        try:
-            size = png_size(frame_file)
-        except (OSError, ValueError) as exc:
-            raise BlenderError(f"Blender wrote no usable frame: {exc}", log) from exc
-        if size != (settings.width, settings.height):
-            raise BlenderError(f"frame is {size[0]}x{size[1]}, not the size asked for", log)
+        result = _run_job(
+            Path(build_script).resolve(), {settings.frame: frame_file}, settings, params,
+            blender, timeout, on_log,
+        )  # fmt: skip
         out.parent.mkdir(parents=True, exist_ok=True)
         partial = out.with_name(f".{out.name}.{os.getpid()}.part")
         try:
@@ -226,4 +270,53 @@ def render_frame(
             os.replace(partial, out)
         finally:
             partial.unlink(missing_ok=True)
-    return FrameResult(out, *size, result["blender_version"], result["render_seconds"])
+    return FrameResult(
+        out,
+        settings.width,
+        settings.height,
+        result["blender_version"],
+        sum(result["frame_seconds"]),
+    )
+
+
+def render_frames(
+    build_script: Path | str,
+    folder: Path | str,
+    frames: range,
+    settings: FrameSettings | None = None,
+    params: Mapping[str, Any] | None = None,
+    *,
+    blender: ToolStatus | None = None,
+    timeout: float | None = None,
+    on_log: Callable[[str], None] | None = None,
+    on_frame: Callable[[int, float], None] | None = None,
+) -> SequenceResult:
+    """Render ``frames`` in one Blender run to ``folder`` as ``frame_000000.png`` and so on.
+
+    ``settings.frame`` is ignored. ``on_frame(number, seconds)`` is called as each frame is
+    finished. ``timeout`` covers the whole run; there is none by default, because the time
+    needed depends on the scene. Older files for the same frames are removed first.
+    """
+    settings = settings or FrameSettings()
+    folder = Path(folder).resolve()
+    if not frames or frames.step != 1 or frames[0] < 0 or frames[-1] > MAX_FRAME:
+        raise ValueError(f"frames must be a run of numbers from 0 to {MAX_FRAME}")
+    paths = {n: frame_path(folder, n) for n in frames}
+    folder.mkdir(parents=True, exist_ok=True)
+    for path in paths.values():
+        path.unlink(missing_ok=True)
+
+    def watch(line: str) -> None:
+        if on_log:
+            on_log(line)
+        if on_frame and line.startswith(f"{FRAME_MARK} "):
+            _, number, seconds = line.split()
+            on_frame(int(number), float(seconds))
+
+    result = _run_job(
+        Path(build_script).resolve(), paths, settings, params, blender, timeout, watch
+    )
+    return SequenceResult(
+        folder, frames, settings.width, settings.height,
+        result["blender_version"], result["frame_seconds"],
+    )  # fmt: skip

@@ -20,6 +20,7 @@ from reelforge.blender import (
     find_blender,
     png_size,
     render_frame,
+    render_frames,
     run_process,
     script_command,
 )
@@ -35,6 +36,7 @@ def fake_blender(tmp_path, body):
     script = tmp_path / "fake.py"
     script.write_text(
         "import json, sys\njob = json.load(open(sys.argv[-1]))\n"
+        "out = job['frames'][0]['path']\n"
         "def result(**r): json.dump(r, open(job['result'], 'w'))\n" + body
     )
     return script
@@ -151,16 +153,16 @@ def test_crash_without_result_shows_exit_code_and_log(tmp_path, monkeypatch):
     ("write", "message"),
     [
         ("", "no usable frame"),
-        ("open(job['output'], 'wb').write(b'not a png')\n", "no usable frame"),
+        ("open(out, 'wb').write(b'not a png')\n", "no usable frame"),
         (
-            "import struct; open(job['output'], 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n'"
+            "import struct; open(out, 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n'"
             " + struct.pack('>I4sII', 13, b'IHDR', 10, 10))\n",
             "10x10",
         ),
     ],
 )
 def test_claimed_success_without_a_right_frame_fails(tmp_path, monkeypatch, write, message):
-    body = write + "result(ok=True, blender_version='x', render_seconds=1)\n"
+    body = write + "result(ok=True, blender_version='x', frame_seconds=[1])\n"
     with pytest.raises(BlenderError, match=message):
         render_with_fake(tmp_path, monkeypatch, body)
     assert not (tmp_path / "out.png").exists()
@@ -206,6 +208,38 @@ def test_bad_inputs(tmp_path):
     for bad in ({"width": 0}, {"height": 99999}, {"samples": 0}, {"threads": -1}):
         with pytest.raises(ValueError):
             FrameSettings(**bad)
+
+
+def test_sequence_replaces_old_frames_and_checks_every_new_one(tmp_path, monkeypatch):
+    # Only frame 4 is written; the old frame 5 must not pass for a new one.
+    body = (
+        "import struct; open(out, 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n'"
+        " + struct.pack('>I4sII', 13, b'IHDR', 192, 108))\n"
+        "print('reelforge-frame 4 0.25')\n"
+        "result(ok=True, blender_version='x', frame_seconds=[0.25, 1])\n"
+    )
+    fake = fake_blender(tmp_path, body)
+    monkeypatch.setattr(rb, "script_command", lambda b, s, a: [sys.executable, str(fake), *a])
+    status, folder, seen = ToolStatus("blender", "x", "9", True, ""), tmp_path / "f", []
+
+    def run(frames):
+        return render_frames(
+            SMOKE_SCENE, folder, frames, SMALL, blender=status,
+            on_frame=lambda *a: seen.append(a),
+        )  # fmt: skip
+
+    result = run(range(4, 5))
+    assert result.paths == [folder / "frame_000004.png"] and seen == [(4, 0.25)]
+    (folder / "frame_000005.png").write_bytes(result.paths[0].read_bytes())
+    with pytest.raises(BlenderError, match="no usable frame 5"):
+        run(range(4, 6))
+    for bad in (range(0), range(-1, 2), range(0, 9, 2)):
+        with pytest.raises(ValueError, match="frames must be"):
+            run(bad)
+
+
+def test_frame_mark_is_the_one_the_driver_prints():
+    assert f'FRAME_MARK = "{rb.FRAME_MARK}"' in DRIVER.read_text(encoding="utf-8")
 
 
 def test_find_blender_explains_a_bad_override():

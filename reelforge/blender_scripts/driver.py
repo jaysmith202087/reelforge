@@ -3,7 +3,8 @@
 """Runs INSIDE Blender, started by ``reelforge.blender``. Do not import from ReelForge.
 
 Usage: ``blender -b --python driver.py -- job.json``. Starts from an empty scene, calls
-``build(params)`` from the job's build script, renders one frame and writes a result file.
+``build(params)`` from the job's build script, renders the job's frames in order and writes a
+result file. A line starting with FRAME_MARK is printed after each finished frame.
 """
 
 import importlib.util
@@ -14,6 +15,8 @@ import time
 import traceback
 
 import bpy
+
+FRAME_MARK = "reelforge-frame"  # reelforge.blender looks for the same word
 
 
 def load_build(path):
@@ -41,6 +44,9 @@ def apply_settings(scene, s):
     c.device = "CPU"
     c.samples = s["samples"]
     c.seed = s["seed"]
+    # Different noise on each frame, as on a real sensor; with one seed the grain would stand
+    # still while the picture moves. A frame's noise depends only on the seed and its number.
+    c.use_animated_seed = True
     c.use_denoising = False  # Day 16 adds denoising; some builds ship without it
 
 
@@ -51,14 +57,20 @@ def run(job):
     if scene.camera is None:
         raise RuntimeError("the build script did not set scene.camera")
     apply_settings(scene, job["settings"])
-    scene.frame_set(job["settings"]["frame"])
-    scene.render.filepath = job["output"]
-    start = time.perf_counter()
-    bpy.ops.render.render(write_still=True)
+    # Keeps unchanged geometry and textures loaded between frames.
+    scene.render.use_persistent_data = len(job["frames"]) > 1
+    times = []
+    for item in job["frames"]:
+        start = time.perf_counter()
+        scene.frame_set(item["frame"])
+        scene.render.filepath = item["path"]
+        bpy.ops.render.render(write_still=True)
+        times.append(round(time.perf_counter() - start, 3))
+        print(f"{FRAME_MARK} {item['frame']} {times[-1]}", flush=True)
     return {
         "ok": True,
         "blender_version": bpy.app.version_string,
-        "render_seconds": round(time.perf_counter() - start, 3),
+        "frame_seconds": times,
     }
 
 

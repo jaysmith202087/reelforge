@@ -56,7 +56,10 @@ The smallest valid file:
 - A keyframe can override `lens_mm` and `focus_distance_m`, for zooms and focus pulls. A
   keyframe without them uses the camera's own value.
 - `f_stop: null` (the default) keeps everything sharp. With an f-stop, focus is
-  `focus_distance_m`, or the `look_at` point if that is absent.
+  `focus_distance_m`, or the `look_at` point if that is absent. Between a keyframe that follows the
+  point and one with its own distance, focus moves from one to the other.
+- The camera must not pass through its `look_at` point: there is no direction to look in, and the
+  render stops with a message.
 - `roll_deg` turns the camera anticlockwise as seen from behind it, like `rotation_deg` Z.
 - `sensor_fit: "auto"` applies `sensor_mm` to the longer image side, as Blender does.
 - `shutter_angle_deg: 180` exposes for half of each frame. 0 turns motion blur off.
@@ -71,6 +74,10 @@ The smallest valid file:
 - In `motion`, each of `position`, `rotation_deg` and `scale` is optional. A channel
   interpolates between the keyframes that set it, and replaces the object's or node's own value.
   A channel that is never set keeps that value.
+- A frame within a microsecond of a keyframe counts as being on it.
+- Positions travel in straight lines. For arcs, use many short steps: `reelforge.camera_moves` writes
+  the keyframes for a `dolly`, `pan` or `orbit`, for example
+  `"path": orbit([0, 1.6, 5], [0, 1, 0], degrees=60, duration_s=4)`.
 
 ### Lights
 

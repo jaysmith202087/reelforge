@@ -30,6 +30,7 @@ ruff check .
 python scripts/check_headers.py   # every source file starts with the MIT SPDX header
 pytest
 reelforge smoke                   # renders one small frame with Blender
+reelforge render examples/scenes/courtyard.scene.json --scale 0.25 --samples 4 --frames 0-3
 cd editor && npm run build && npm test
 ```
 

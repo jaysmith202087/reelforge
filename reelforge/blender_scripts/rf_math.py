@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Jared Smith and ReelForge contributors
-"""Scene-file maths in plain Python: axes, rotations, aiming and light colours.
+"""Scene-file maths in plain Python: axes, rotations, aiming, keyframes and light colours.
 
 Runs inside Blender next to ``build_scene.py`` and is also imported by the tests, so it must
 not import ``bpy`` or anything from ReelForge. Matrices are 3x3, as tuples of rows. The
 conventions are the ones in ``docs/scene-format.md`` (Y up).
 """
 
+import bisect
 import math
 
 # Scene axes (Y up) to Blender axes (Z up): (x, y, z) -> (x, -z, y). A rotation, so
@@ -82,14 +83,82 @@ def direction_to_sun(elevation_deg, azimuth_deg):
     return (math.sin(az) * math.cos(el), math.sin(el), -math.cos(az) * math.cos(el))
 
 
-def first_values(keyframes, channels):
-    """Value of each channel at the start of the clip: the first keyframe that sets it."""
+# --- keyframes ---------------------------------------------------------------------------
+
+# A frame this close to a keyframe (seconds) counts as being on it. Frame times are n / fps,
+# so without it rounding could make a "hold" jump one frame late.
+TIME_EPS = 1e-6
+
+
+def segment(keyframes, t):
+    """``(a, b, u)``: the keyframes around time ``t`` and how far to go from ``a`` to ``b``.
+
+    ``u`` already includes the interpolation. Outside the keyframes the nearest one holds.
+    """
+    n = bisect.bisect_right(keyframes, t + TIME_EPS, key=lambda k: k["t"])
+    if n == 0 or n == len(keyframes):
+        key = keyframes[max(0, n - 1)]
+        return key, key, 0.0
+    a, b = keyframes[n - 1], keyframes[n]
+    u = min(1.0, max(0.0, (t - a["t"]) / (b["t"] - a["t"])))
+    if a["interpolation"] == "ease":
+        u = u * u * (3.0 - 2.0 * u)
+    elif a["interpolation"] == "hold":
+        u = 0.0
+    return a, b, u
+
+
+def lerp(a, b, u):
+    """Mix two numbers or two vectors. Exact at both ends and when they are equal."""
+    if isinstance(a, (tuple, list)):
+        return tuple(lerp(x, y, u) for x, y in zip(a, b, strict=True))
+    return a if a == b else a * (1.0 - u) + b * u
+
+
+def channel_keyframes(keyframes, channels):
+    """For each channel that is set at all, the keyframes that set it."""
+    found = {c: [k for k in keyframes if c in k] for c in channels}
+    return {c: keys for c, keys in found.items() if keys}
+
+
+def sample_channels(channels, t):
+    """Value of each channel from :func:`channel_keyframes` at time ``t``."""
     out = {}
-    for key in keyframes:
-        for channel in channels:
-            if channel in key:
-                out.setdefault(channel, key[channel])
+    for name, keys in channels.items():
+        a, b, u = segment(keys, t)
+        out[name] = lerp(a[name], b[name], u)
     return out
+
+
+def camera_state(camera, t):
+    """Camera at time ``t``: ``position``, ``rotation`` (matrix), ``lens_mm``, ``focus_m``.
+
+    ``focus_m`` is ``None`` when the file gives neither a focus distance nor a look_at point.
+    """
+    a, b, u = segment(camera["path"], t)
+    position = lerp(a["position"], b["position"], u)
+    lens = lerp(a.get("lens_mm", camera["lens_mm"]), b.get("lens_mm", camera["lens_mm"]), u)
+    to_target = None
+    if "look_at" in a:
+        target = lerp(a["look_at"], b["look_at"], u)
+        to_target = math.dist(position, target)
+        if to_target < 1e-6:
+            raise ValueError(f"the camera reaches its look_at point at {t:.3f} s")
+        roll = lerp(a.get("roll_deg", 0.0), b.get("roll_deg", 0.0), u)
+        rotation = look_at_matrix(position, target, roll)
+    else:
+        rotation = euler_matrix(lerp(a["rotation_deg"], b["rotation_deg"], u))
+
+    def focus(key):  # a keyframe without its own distance stays on the look_at point
+        return key.get("focus_distance_m", camera.get("focus_distance_m", to_target))
+
+    near, far = focus(a), focus(b)
+    return {
+        "position": position,
+        "rotation": rotation,
+        "lens_mm": lens,
+        "focus_m": None if near is None or far is None else lerp(near, far, u),
+    }
 
 
 # --- colour ------------------------------------------------------------------------------

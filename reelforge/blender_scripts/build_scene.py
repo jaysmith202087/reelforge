@@ -4,7 +4,9 @@
 
 ``params`` holds ``scene`` (a scene with every default filled in), ``gltf`` (``None``, or
 ``path`` and ``nodes``: glTF node name -> object name) and ``files`` (asset id -> path, or
-``None`` when the fallback must be used). The scene is posed at the start of the clip.
+``None`` when the fallback must be used). ``frames`` is the ``[first, last]`` frame that will be
+rendered, ``[0, 0]`` if absent; anything that moves gets a Blender keyframe on each of them.
+Blender's frame numbers equal the scene format's: frame n shows time n / fps, starting at 0.
 """
 
 import math
@@ -50,23 +52,82 @@ def link(obj, collection=None):
     return obj
 
 
-def place(obj, position=None, rotation_deg=None, scale=None):
-    """Set the given channels, in scene axes, on an object with a converted mesh."""
+def object_pose(position=None, rotation_deg=None, scale=None):
+    """The given scene-axes channels as Blender properties of an object with a converted mesh."""
+    pose = {}
     if position is not None:
-        obj.location = rm.to_blender(position)
+        pose["location"] = rm.to_blender(position)
     if rotation_deg is not None:
         rotation = rm.object_rotation(rm.euler_matrix(rotation_deg))
-        obj.rotation_mode = "QUATERNION"
-        obj.rotation_quaternion = Matrix(rotation).to_quaternion()
+        pose["rotation_quaternion"] = Matrix(rotation).to_quaternion()
     if scale is not None:
-        obj.scale = (scale[0], scale[2], scale[1])
+        pose["scale"] = (scale[0], scale[2], scale[1])
+    return pose
 
 
-def place_aimed(obj, position, rotation):
-    """Place a camera or light, which look along local -Z in both programs."""
-    obj.location = rm.to_blender(position)
-    obj.rotation_mode = "QUATERNION"
-    obj.rotation_quaternion = Matrix(rm.aim_rotation(rotation)).to_quaternion()
+def aimed_pose(position, rotation):
+    """Like :func:`object_pose` for a camera or light: they look along local -Z in both programs."""
+    return {
+        "location": rm.to_blender(position),
+        "rotation_quaternion": Matrix(rm.aim_rotation(rotation)).to_quaternion(),
+    }
+
+
+def apply_pose(obj, pose):
+    if "rotation_quaternion" in pose:
+        obj.rotation_mode = "QUATERNION"
+    for name, value in pose.items():
+        setattr(obj, name, value)
+
+
+# --- animation ---------------------------------------------------------------------------
+
+
+class Timeline:
+    """The frames to render, plus one on each side so motion does not stop at the ends."""
+
+    def __init__(self, fps, first, last):
+        self.frames = range(first - 1, last + 2)
+        self.times = [n / fps for n in self.frames]
+
+    def write_curve(self, block, path, index, values):
+        """Put one value per frame on a property of an object or data block."""
+        animation = block.animation_data or block.animation_data_create()
+        if animation.action is None:
+            animation.action = bpy.data.actions.new(block.name)
+        action = animation.action
+        if hasattr(action, "fcurve_ensure_for_datablock"):  # Blender 5.0 and newer
+            curve = action.fcurve_ensure_for_datablock(block, path, index=index)
+        else:
+            curve = action.fcurves.new(path, index=index)
+        points = curve.keyframe_points
+        points.add(len(values))
+        points.foreach_set(
+            "co", [c for pair in zip(self.frames, values, strict=True) for c in pair]
+        )
+        linear = bpy.types.Keyframe.bl_rna.properties["interpolation"].enum_items["LINEAR"].value
+        points.foreach_set("interpolation", [linear] * len(values))
+        curve.update()
+
+    def animate(self, block, path, values):
+        """Animate a number or vector property; values that never change are left alone."""
+        if all(v == values[0] for v in values):
+            return
+        if isinstance(values[0], (int, float)):
+            self.write_curve(block, path, 0, values)
+        else:
+            for index, channel in enumerate(zip(*values, strict=True)):
+                self.write_curve(block, path, index, channel)
+
+    def animate_poses(self, obj, poses):
+        for name in poses[0]:
+            values = [pose[name] for pose in poses]
+            if name == "rotation_quaternion":
+                # q and -q are the same rotation; keep to one side so blending stays short.
+                for before, after in zip(values, values[1:], strict=False):
+                    if before.dot(after) < 0:
+                        after.negate()
+            self.animate(obj, name, [tuple(v) for v in values])
 
 
 # --- objects -----------------------------------------------------------------------------
@@ -237,7 +298,7 @@ def add_light(spec):
         data.energy = spec["irradiance_w_m2"]
         data.angle = math.radians(spec["angular_size_deg"])
         towards = rm.direction_to_sun(spec["elevation_deg"], spec["azimuth_deg"])
-        place_aimed(obj, towards, rm.look_at_matrix(towards, (0.0, 0.0, 0.0)))
+        apply_pose(obj, aimed_pose(towards, rm.look_at_matrix(towards, (0.0, 0.0, 0.0))))
         return link(obj)
     data.energy = spec["power_w"]
     if kind == "area":
@@ -251,36 +312,48 @@ def add_light(spec):
     position = spec["position"]
     straight_down = (position[0], position[1] - 1, position[2])  # any aim suits a point light
     aim = rm.look_at_matrix(position, spec.get("look_at", straight_down))
-    place_aimed(obj, position, aim)
+    apply_pose(obj, aimed_pose(position, aim))
     obj.visible_camera = False  # seen in reflections, not as a floating shape in the shot
     return link(obj)
 
 
-def add_camera(spec):
+def add_camera(spec, start, timeline):
     data = bpy.data.cameras.new("camera")
     obj = link(bpy.data.objects.new("camera", data))
     bpy.context.scene.camera = obj
-    key = spec["path"][0]
     data.sensor_fit = spec["sensor_fit"].upper()
     if data.sensor_fit == "VERTICAL":
         data.sensor_height = spec["sensor_mm"]
     else:  # with AUTO, Blender applies the width to the longer image side
         data.sensor_width = spec["sensor_mm"]
-    data.lens = key.get("lens_mm", spec["lens_mm"])
     data.clip_start, data.clip_end = spec["clip_near_m"], spec["clip_far_m"]
-    if "look_at" in key:
-        rotation = rm.look_at_matrix(key["position"], key["look_at"], key.get("roll_deg", 0.0))
-    else:
-        rotation = rm.euler_matrix(key["rotation_deg"])
-    place_aimed(obj, key["position"], rotation)
+
+    now = rm.camera_state(spec, start)
+    states = [rm.camera_state(spec, t) for t in timeline.times]
+    apply_pose(obj, aimed_pose(now["position"], now["rotation"]))
+    timeline.animate_poses(obj, [aimed_pose(s["position"], s["rotation"]) for s in states])
+    data.lens = now["lens_mm"]
+    timeline.animate(data, "lens", [s["lens_mm"] for s in states])
     if spec["f_stop"] is not None:
-        focus = key.get("focus_distance_m", spec.get("focus_distance_m"))
-        if focus is None:
-            focus = math.dist(key["position"], key["look_at"])
         data.dof.use_dof = True
         data.dof.aperture_fstop = spec["f_stop"]
-        data.dof.focus_distance = focus
+        data.dof.focus_distance = now["focus_m"]
+        timeline.animate(data, "dof.focus_distance", [s["focus_m"] for s in states])
     return obj
+
+
+def add_motion(obj, keyframes, start, timeline):
+    channels = rm.channel_keyframes(keyframes, ("position", "rotation_deg", "scale"))
+    apply_pose(obj, object_pose(**rm.sample_channels(channels, start)))
+    timeline.animate_poses(
+        obj, [object_pose(**rm.sample_channels(channels, t)) for t in timeline.times]
+    )
+
+
+def set_frame_rate(render, fps):
+    """Blender's rate is a whole number divided by ``fps_base``."""
+    render.fps = max(1, round(fps))
+    render.fps_base = render.fps / fps
 
 
 # --- entry point -------------------------------------------------------------------------
@@ -288,6 +361,12 @@ def add_camera(spec):
 
 def build(params):
     scene, files = params["scene"], params["files"]
+    fps = scene["clip"]["fps"]
+    first, last = params.get("frames", (0, 0))
+    start, timeline = first / fps, Timeline(fps, first, last)
+    set_frame_rate(bpy.context.scene.render, fps)
+    bpy.context.scene.frame_start, bpy.context.scene.frame_end = first, last
+
     assets = {a["id"]: a for a in scene["assets"]}
     textures = Textures(assets, files)
     models = Models(assets, files, textures)
@@ -307,7 +386,7 @@ def build(params):
         else:
             material = make_material(spec["id"], spec["material"], textures)
             obj = make_primitive(spec["id"], spec["shape"], spec["size"], material)
-        place(obj, spec["position"], spec["rotation_deg"], spec["scale"])
+        apply_pose(obj, object_pose(spec["position"], spec["rotation_deg"], spec["scale"]))
         objects[spec["id"]] = link(obj)
     for track in scene["motion"]:
         if "object" in track:
@@ -318,5 +397,5 @@ def build(params):
                 raise RuntimeError(
                     f"glTF node {track['node']!r} cannot be moved: it is part of a skeleton"
                 )
-        place(target, **rm.first_values(track["keyframes"], ("position", "rotation_deg", "scale")))
-    add_camera(scene["camera"])
+        add_motion(target, track["keyframes"], start, timeline)
+    add_camera(scene["camera"], start, timeline)

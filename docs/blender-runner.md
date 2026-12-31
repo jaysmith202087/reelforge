@@ -1,6 +1,6 @@
 # Blender runner
 
-`reelforge.blender` runs Blender as a separate program and returns one rendered frame.
+`reelforge.blender` runs Blender as a separate program and returns rendered frames.
 ReelForge itself never imports `bpy`; only the files in `reelforge/blender_scripts/` do, and
 they run inside Blender.
 
@@ -29,7 +29,8 @@ reelforge smoke --verbose       # with Blender's own output
 reelforge still examples/scenes/courtyard.scene.json --scale 0.5 --samples 32
 ```
 
-This writes the first frame to the renders folder (`--out` picks another file). `--scale` changes
+This writes one frame to the renders folder: the first, or `--frame N` counted from 0 (`--out` picks
+another file). `--scale` changes
 the size and keeps the framing. Missing assets are listed and replaced by their fallbacks. In
 Python: `reelforge.scene_render.render_still(scene, out)`.
 
@@ -38,7 +39,25 @@ How it works: `reelforge.scene_render` loads the scene with every default filled
 animations; unique node names, so motion tracks find their object). `build_scene.py` then builds it
 inside Blender, with `rf_math.py` and `rf_shapes.py` holding the parts that do not need Blender.
 
-Not used yet: motion after the start of the clip, `shutter_angle_deg` and `post`.
+### The whole clip
+
+```bash
+reelforge render examples/scenes/courtyard.scene.json --scale 0.5 --samples 16
+reelforge render my.scene.json --frames 24-47 --keep-frames renders/my-frames
+```
+
+All frames are rendered in one Blender run, then ffmpeg (also a separate program) joins them into an
+H.264 MP4 with BT.709 colour. `--scale` is rounded to an even size, which H.264 needs. Frames are
+temporary unless `--keep-frames` names a folder. In Python: `reelforge.scene_render.render_clip`, or
+`reelforge.blender.render_frames` and `reelforge.video.encode_frames` for the two halves.
+
+- `build_scene.py` works out every pose with `rf_math.py` and gives Blender one keyframe per frame, so
+  Blender's own easing is never involved. Blender's frame numbers equal the scene format's.
+- Noise differs between frames but depends only on the seed and frame number: `still --frame 30` is the
+  same picture as frame 30 of the clip.
+- Rough speed: the courtyard example (48 frames, 960x540, 16 samples) takes 9 minutes on 2 CPU cores.
+
+Not used yet: `shutter_angle_deg` (motion is sharp until motion blur arrives) and `post`.
 
 ## Rendering a frame from Python
 

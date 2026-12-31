@@ -14,8 +14,9 @@ from reelforge import __version__
 from reelforge.blender import SMOKE_SCENE, BlenderError, FrameResult, FrameSettings, render_frame
 from reelforge.paths import project_paths
 from reelforge.scene_file import Issue, SceneFileError, validate_file
-from reelforge.scene_render import render_still
+from reelforge.scene_render import render_clip, render_still
 from reelforge.tools import check_tools
+from reelforge.video import VideoError
 
 
 def _cmd_doctor(args: argparse.Namespace) -> int:
@@ -86,12 +87,17 @@ def _print_frame(result: FrameResult, samples: int) -> None:
     )
 
 
+def _default_out(scene: Path, suffix: str) -> Path:
+    name = scene.name.removesuffix(".json").removesuffix(".scene")
+    return project_paths().renders / f"{name}{suffix}"
+
+
 def _cmd_still(args: argparse.Namespace) -> int:
-    name = args.scene.name.removesuffix(".json").removesuffix(".scene")
-    out = args.out or project_paths().renders / f"{name}.png"
+    out = args.out or _default_out(args.scene, ".png")
     try:
         result = render_still(
-            args.scene, out, scale=args.scale, samples=args.samples, timeout=args.timeout,
+            args.scene, out, frame=args.frame, scale=args.scale, samples=args.samples,
+            timeout=args.timeout,
             on_log=_log_to_stderr if args.verbose else None,
         )  # fmt: skip
     except (BlenderError, ValueError) as exc:
@@ -104,6 +110,46 @@ def _cmd_still(args: argparse.Namespace) -> int:
         for issue in result.warnings:
             print(issue, file=sys.stderr)
         _print_frame(result.frame, args.samples)
+    return 0
+
+
+def _frames(text: str) -> range:
+    first, _, last = text.partition("-")
+    try:
+        frames = range(int(first), int(last or first) + 1)
+    except ValueError:
+        frames = range(0)
+    if not frames:
+        raise argparse.ArgumentTypeError(f"expected FIRST-LAST such as 0-23, got {text!r}")
+    return frames
+
+
+def _cmd_render(args: argparse.Namespace) -> int:
+    out = args.out or _default_out(args.scene, ".mp4")
+
+    def on_frame(number: int, seconds: float) -> None:
+        print(f"frame {number}: {seconds:.1f} s", file=sys.stderr, flush=True)
+
+    try:
+        result = render_clip(
+            args.scene, out, frames=args.frames, scale=args.scale, samples=args.samples,
+            frames_dir=args.keep_frames, timeout=args.timeout, on_frame=on_frame,
+            on_log=_log_to_stderr if args.verbose else None,
+        )  # fmt: skip
+    except (BlenderError, VideoError, OSError, ValueError) as exc:
+        print(f"render failed: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result.as_dict(), indent=2))
+    else:
+        for issue in result.warnings:
+            print(issue, file=sys.stderr)
+        seq = result.sequence
+        print(
+            f"{result.path}: {seq.width}x{seq.height}, {len(seq.frames)} frames at "
+            f"{result.fps:g} fps, {args.samples} samples, Blender {seq.blender_version}, "
+            f"rendered in {seq.render_seconds:.1f} s"
+        )
     return 0
 
 
@@ -141,15 +187,27 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--strict", action="store_true", help="treat warnings as errors")
     v.add_argument("--json", action="store_true")
     v.set_defaults(func=_cmd_validate)
-    st = sub.add_parser("still", help="render the first frame of a scene file with Blender")
+    st = sub.add_parser("still", help="render one frame of a scene file with Blender")
     st.add_argument("scene", type=Path, metavar="scene.json")
     st.add_argument("--out", type=Path, help="PNG to write (default: in the renders folder)")
+    st.add_argument("--frame", type=int, default=0, help="frame number, counted from 0")
     st.add_argument("--scale", type=float, default=1.0, help="size relative to the clip, e.g. 0.5")
     st.add_argument("--samples", type=int, default=32)
     st.add_argument("--timeout", type=float, default=600, help="seconds before giving up")
     st.add_argument("--verbose", action="store_true", help="show Blender's own output")
     st.add_argument("--json", action="store_true")
     st.set_defaults(func=_cmd_still)
+    r = sub.add_parser("render", help="render a scene file to an MP4 with Blender and ffmpeg")
+    r.add_argument("scene", type=Path, metavar="scene.json")
+    r.add_argument("--out", type=Path, help="MP4 to write (default: in the renders folder)")
+    r.add_argument("--frames", type=_frames, metavar="FIRST-LAST", help="only part of the clip")
+    r.add_argument("--scale", type=float, default=1.0, help="size relative to the clip, e.g. 0.5")
+    r.add_argument("--samples", type=int, default=32)
+    r.add_argument("--keep-frames", type=Path, metavar="DIR", help="keep the PNG frames here")
+    r.add_argument("--timeout", type=float, help="seconds before giving up (default: no limit)")
+    r.add_argument("--verbose", action="store_true", help="show Blender's own output")
+    r.add_argument("--json", action="store_true")
+    r.set_defaults(func=_cmd_render)
     s = sub.add_parser("smoke", help="render one small test frame to check Blender works")
     s.add_argument("--out", type=Path, help="PNG to write (default: smoke.png in renders folder)")
     s.add_argument("--size", type=_size, default=(480, 270), metavar="WxH")

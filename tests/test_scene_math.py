@@ -57,10 +57,76 @@ def test_direction_to_sun():
     assert np.allclose(rm.direction_to_sun(90, 200), (0, 1, 0))
 
 
-def test_first_values_come_from_the_first_keyframe_that_sets_a_channel():
-    keys = [{"t": 0, "position": [1, 0, 0]}, {"t": 1, "position": [2, 0, 0], "scale": [3, 3, 3]}]
-    values = rm.first_values(keys, ("position", "rotation_deg", "scale"))
-    assert values == {"position": [1, 0, 0], "scale": [3, 3, 3]}
+def keys(*items, interpolation="linear"):
+    return [{"t": t, "v": v, "interpolation": interpolation} for t, v in items]
+
+
+def value(keyframes, t):
+    return rm.sample_channels({"v": keyframes}, t)["v"]
+
+
+def test_keyframe_interpolation():
+    linear, ease, hold = (
+        keys((1, [0, 0]), (3, [10, -4]), interpolation=i) for i in ("linear", "ease", "hold")
+    )
+    assert value(linear, 1.5) == pytest.approx((2.5, -1))
+    assert value(ease, 1.5) == pytest.approx((1.5625, -0.625))  # 3u^2 - 2u^3 at u = 1/4
+    assert value(hold, 2.999) == (0, 0) and value(hold, 3) == (10, -4)
+    for keyframes in (linear, ease, hold):
+        assert value(keyframes, -1) == value(keyframes, 1) == (0, 0)
+        assert value(keyframes, 3) == value(keyframes, 9) == (10, -4)
+
+
+def test_hold_jumps_on_its_frame_despite_rounding():
+    t = 0.1 + 0.2  # 0.30000000000000004, while frame 3 at 10 fps shows 0.3
+    assert value(keys((0, 1.0), (t, 2.0), interpolation="hold"), 3 / 10) == 2.0
+
+
+def test_channels_skip_keyframes_that_do_not_set_them():
+    path = [
+        {"t": 0, "position": [0, 0, 0], "interpolation": "linear"},
+        {"t": 1, "scale": [2, 2, 2], "interpolation": "hold"},
+        {"t": 2, "position": [4, 0, 0], "interpolation": "linear"},
+    ]
+    channels = rm.channel_keyframes(path, ("position", "rotation_deg", "scale"))
+    assert set(channels) == {"position", "scale"}
+    assert rm.sample_channels(channels, 1.5) == {"position": (3, 0, 0), "scale": (2, 2, 2)}
+
+
+def camera(*path, **own):
+    path = [{"interpolation": "linear", **k} for k in path]
+    return {"lens_mm": 35, "f_stop": 2, "path": path, **own}
+
+
+def test_camera_state_zoom_roll_and_focus():
+    a = {"t": 0, "position": [0, 0, 10], "look_at": [0, 0, 0]}
+    b = {"t": 2, "position": [0, 0, 6], "look_at": [0, 0, 0], "lens_mm": 85, "roll_deg": 40}
+    state = rm.camera_state(camera(a, b), 1)
+    assert state["position"] == (0, 0, 8) and state["lens_mm"] == 60
+    assert np.allclose(state["rotation"], rm.euler_matrix((0, 0, 20)))
+    assert state["focus_m"] == pytest.approx(8)  # stays on the look_at point
+    pull = camera(a, {**b, "focus_distance_m": 2})
+    assert rm.camera_state(pull, 1)["focus_m"] == pytest.approx(5)  # from the target (8) to 2
+    assert rm.camera_state(camera(a, b, focus_distance_m=3), 1)["focus_m"] == 3
+
+
+def test_camera_state_with_rotation_deg():
+    path = camera(
+        {"t": 0, "position": [0, 0, 0], "rotation_deg": [0, 0, 0]},
+        {"t": 1, "position": [0, 0, 0], "rotation_deg": [0, 360, 0]},
+    )
+    state = rm.camera_state(path, 0.25)  # a quarter of a full turn, not a standstill
+    assert np.allclose(state["rotation"], rm.euler_matrix((0, 90, 0)))
+    assert state["focus_m"] is None
+
+
+def test_camera_through_its_target_is_reported():
+    path = camera(
+        {"t": 0, "position": [0, 0, 1], "look_at": [0, 0, 0]},
+        {"t": 1, "position": [0, 0, -1], "look_at": [0, 0, 0]},
+    )
+    with pytest.raises(ValueError, match="reaches its look_at point at 0.500 s"):
+        rm.camera_state(path, 0.5)
 
 
 def test_hex_colours():
