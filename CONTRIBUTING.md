@@ -37,6 +37,9 @@ cd editor && npm run build && npm test
 Without Blender installed, `pip install -e ".[dev,bpy]"` (Python 3.13) and set
 `REELFORGE_BPY_PYTHON` to that Python; see [docs/blender-runner.md](docs/blender-runner.md).
 
+The editor repeats some Python code in TypeScript. If a test says that the parity fixture or the sky
+table is out of date, see the end of [docs/editor.md](docs/editor.md).
+
 ## Rules
 
 - **Licensing.** Blender (GPL) and ffmpeg are always called as separate programs via `subprocess`, never linked or vendored. Only the scripts in `reelforge/blender_scripts/`, which run inside Blender, import `bpy`; a test checks this. Do not copy GPL code into the repo. The pip `bpy` module may be used in tests/CI only.

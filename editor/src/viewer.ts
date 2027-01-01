@@ -1,68 +1,120 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Jared Smith and ReelForge contributors
+/** Draws one scene file in a page element, at any frame of its clip. */
 import * as THREE from "three";
-import { verticalFov } from "./camera";
+import { buildScene, type BuiltScene } from "./build";
+import type { SceneFiles } from "./files";
+import type { CameraState } from "./motion";
+import { Playback } from "./playback";
+import { frameCount, parseScene, type Issue, type Scene } from "./scene";
 
-export interface ViewerOptions {
-  focalMm?: number;
-  sensorMm?: number;
+/** Largest size with the given width / height ratio that fits in a box. */
+export function fitInside(width: number, height: number, aspect: number): [number, number] {
+  const wide = width / height > aspect;
+  const size = wide ? [height * aspect, height] : [width, width / aspect];
+  return [Math.max(1, Math.round(size[0])), Math.max(1, Math.round(size[1]))];
 }
 
-/** Build the placeholder preview scene (ground, test cube, sun + sky light). */
-export function buildPlaceholderScene(): THREE.Scene {
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x8fa9c4);
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(40, 40),
-    new THREE.MeshStandardMaterial({ color: 0x6b6b66, roughness: 0.95 }),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.name = "ground";
-  scene.add(ground);
-  const cube = new THREE.Mesh(
-    new THREE.BoxGeometry(1, 1, 1),
-    new THREE.MeshStandardMaterial({ color: 0xb04a2f, roughness: 0.5 }),
-  );
-  cube.position.y = 0.5;
-  cube.name = "test_cube";
-  scene.add(cube);
-  scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x4a4036, 0.8));
-  const sun = new THREE.DirectionalLight(0xfff1dc, 2.2);
-  sun.position.set(6, 10, 4);
-  sun.name = "sun";
-  scene.add(sun);
-  return scene;
+export interface Shown {
+  scene: Scene;
+  warnings: Issue[];
+  playback: Playback;
 }
 
-export function createCamera(aspect: number, opts: ViewerOptions = {}): THREE.PerspectiveCamera {
-  const fov = verticalFov(opts.focalMm ?? 35, aspect, opts.sensorMm ?? 36);
-  const cam = new THREE.PerspectiveCamera(fov, aspect, 0.05, 500);
-  cam.position.set(4, 1.6, 5);
-  cam.lookAt(0, 0.5, 0);
-  return cam;
-}
+export class Viewer {
+  shown: Shown | null = null;
+  /** Called after every frame that was drawn. */
+  onDraw: (shown: Shown, camera: CameraState) => void = () => {};
 
-export function mountViewer(container: HTMLElement, opts: ViewerOptions = {}): () => void {
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  container.appendChild(renderer.domElement);
-  const scene = buildPlaceholderScene();
-  let camera = createCamera(1, opts);
-  const resize = () => {
-    const w = container.clientWidth || 1;
-    const h = container.clientHeight || 1;
-    renderer.setSize(w, h);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    camera = createCamera(w / h, opts);
-  };
-  resize();
-  window.addEventListener("resize", resize);
-  renderer.setAnimationLoop(() => renderer.render(scene, camera));
-  return () => {
-    renderer.setAnimationLoop(null);
-    window.removeEventListener("resize", resize);
-    renderer.dispose();
-    container.removeChild(renderer.domElement);
-  };
+  private renderer: THREE.WebGLRenderer;
+  private built: BuiltScene | null = null;
+  private loads = 0;
+  private dirty = false;
+  private resizes: ResizeObserver;
+
+  constructor(private container: HTMLElement) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.toneMapping = THREE.AgXToneMapping; // Blender's default view transform
+    this.renderer.shadowMap.enabled = true;
+    container.appendChild(this.renderer.domElement);
+    this.resizes = new ResizeObserver(() => this.resize());
+    this.resizes.observe(container);
+    this.renderer.setAnimationLoop((now) => this.step(now));
+  }
+
+  /**
+   * Show a scene file at `frame`, replacing the current one once it is ready. Throws when it
+   * cannot be shown. Returns null if another `load` was started in the meantime.
+   */
+  async load(files: SceneFiles, frame = 0): Promise<Shown | null> {
+    const load = ++this.loads;
+    let data: unknown;
+    try {
+      data = await files.readScene();
+    } catch (error) {
+      throw new Error(`cannot read ${files.label}: ${error instanceof Error ? error.message : error}`);
+    }
+    const { scene, warnings } = parseScene(data);
+    const built = await buildScene(scene, files, warnings);
+    if (load !== this.loads) {
+      built.dispose();
+      return null;
+    }
+    this.built?.dispose();
+    this.built = built;
+    const playback = new Playback(frameCount(scene), scene.clip.fps);
+    playback.seek(frame, performance.now());
+    this.shown = { scene, warnings, playback };
+    this.resize();
+    return this.shown;
+  }
+
+  /** Remove the scene, for example because the next one could not be loaded. */
+  clear(): void {
+    this.loads++;
+    this.built?.dispose();
+    this.built = this.shown = null;
+    this.renderer.clear();
+  }
+
+  seek(frame: number): void {
+    this.shown?.playback.seek(frame, performance.now());
+    this.dirty = true;
+  }
+
+  togglePlay(): void {
+    const playback = this.shown?.playback;
+    if (playback?.playing) playback.pause();
+    else playback?.play(performance.now());
+    this.dirty = true;
+  }
+
+  dispose(): void {
+    this.clear();
+    this.resizes.disconnect();
+    this.renderer.setAnimationLoop(null);
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+
+  private resize(): void {
+    if (!this.shown) return;
+    const { width, height } = this.shown.scene.clip;
+    const box = [this.container.clientWidth || 1, this.container.clientHeight || 1] as const;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(...fitInside(...box, width / height));
+    this.draw(); // now, because changing the size empties the canvas
+  }
+
+  private step(now: number): void {
+    if (this.shown?.playback.tick(now) || this.dirty) this.draw();
+  }
+
+  private draw(): void {
+    if (!this.built || !this.shown) return;
+    this.dirty = false;
+    const state = this.built.setTime(this.shown.playback.time);
+    this.renderer.render(this.built.scene, this.built.camera);
+    this.onDraw(this.shown, state);
+  }
 }

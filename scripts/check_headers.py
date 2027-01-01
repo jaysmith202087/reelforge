@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SPDX = "SPDX-License-Identifier: MIT"
 COPYRIGHT = "Copyright (c) 2026 Jared Smith and ReelForge contributors"
 COMMENT = {".py": "#", ".ts": "//", ".js": "//", ".mjs": "//"}
-SCAN_DIRS = ["reelforge", "scripts", "tests", "editor/src", "editor/tests"]
+SCAN_DIRS = ["reelforge", "scripts", "tests", "editor/src", "editor/server", "editor/tests"]
 SKIP_PARTS = {"node_modules", "dist", "__pycache__", ".venv"}
 
 

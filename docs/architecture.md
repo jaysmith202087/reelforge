@@ -8,7 +8,7 @@ recipe library                 (recipes/*.json + CC0 assets in assets/cache/)
    │  compile
    ▼
 scene file = glTF + JSON sidecar  (docs/scene-format.md)
-   ├──► Three.js editor preview   (editor/, Day 6)
+   ├──► Three.js editor preview   (editor/, docs/editor.md)
    └──► Blender Cycles render     (blender -b subprocess, Days 3–5)
             │
             ▼
@@ -25,6 +25,9 @@ External programs are discovered by `reelforge.tools` (`reelforge doctor`), with
 frame ([blender-runner.md](blender-runner.md)). `reelforge.scene_render` uses it to turn a scene file
 into a picture (`reelforge still`) or, with `reelforge.video` running ffmpeg, a clip
 (`reelforge render`). `reelforge.camera_moves` writes camera paths for a dolly, pan or orbit.
-The editor converts physical lens settings (focal length, sensor width, sensor fit) to a
+The editor has its own TypeScript scene reader, which uses the same JSON Schema, and its own builder
+([editor.md](editor.md)). `tests/fixtures/viewer-parity.json` ties the two readers together: Python
+writes it and the editor's tests must get the same results.
+It converts physical lens settings (focal length, sensor width, sensor fit) to a
 Three.js vertical FOV in `editor/src/camera.ts`, mirroring Blender's sensor-fit rules so
 both renderers frame the same shot.

@@ -3,16 +3,42 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
     <title>ReelForge Editor</title>
     <style>
-      html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 13px system-ui, sans-serif; }
-      #viewport { position: fixed; inset: 0; }
-      #hud { position: fixed; left: 12px; top: 10px; pointer-events: none; opacity: 0.8; }
+      :root { color-scheme: dark; }
+      html, body { margin: 0; height: 100%; }
+      body { display: flex; flex-direction: column; background: #111; color: #ddd; font: 13px system-ui, sans-serif; }
+      header, footer { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #1b1b1b; }
+      header { flex-wrap: wrap; }
+      #viewport { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+      #viewport:not([data-state="ready"]) canvas { opacity: 0.25; }
+      #scene { min-width: 0; max-width: 50vw; }
+      #lens { margin-left: auto; }
+      #lens, #time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+      #play { width: 64px; }
+      #scrub { flex: 1; min-width: 40px; }
+      #messages { max-height: 30vh; overflow: auto; padding: 6px 12px; background: #2a2618; }
+      #messages.failed { background: #3a1c1c; }
+      #messages p, #messages ul { margin: 2px 0; }
+      #messages ul { padding-left: 18px; }
     </style>
   </head>
   <body>
-    <div id="viewport"></div>
-    <div id="hud">ReelForge editor (preview)</div>
+    <header>
+      <strong>ReelForge</strong>
+      <select id="scene" aria-label="Scene" disabled></select>
+      <button id="open" type="button">Open folder…</button>
+      <input id="folder" type="file" webkitdirectory hidden />
+      <span id="lens"></span>
+    </header>
+    <div id="messages" role="status" hidden></div>
+    <main id="viewport"></main>
+    <footer>
+      <button id="play" type="button" disabled>Play</button>
+      <input id="scrub" type="range" min="0" max="0" value="0" step="1" aria-label="Frame" disabled />
+      <span id="time"></span>
+    </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

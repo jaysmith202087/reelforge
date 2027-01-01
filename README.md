@@ -32,11 +32,12 @@ reelforge still examples/scenes/courtyard.scene.json   # renders one frame of a 
 reelforge render examples/scenes/courtyard.scene.json --scale 0.5   # renders the clip to MP4
 reelforge smoke       # renders one small test frame with Blender (4.2 or newer)
 pytest
-cd editor && npm install && npm run dev   # Three.js preview at http://127.0.0.1:5173
+cd editor && npm install && npm run dev   # plays scene files at http://127.0.0.1:5173
 ```
 
 Scene files are described in [docs/scene-format.md](docs/scene-format.md).
-Running Blender is described in [docs/blender-runner.md](docs/blender-runner.md).
+Running Blender is described in [docs/blender-runner.md](docs/blender-runner.md), the viewer in
+[docs/editor.md](docs/editor.md).
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout and the quality gate.
 
 ## Quality goal
