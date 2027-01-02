@@ -4,6 +4,7 @@
 
 Render tests run once per available kind ("bpy" and "cli") and skip the missing ones. Set
 ``REELFORGE_REQUIRE_RENDER=bpy`` (or ``cli``, or both with a comma) to fail instead of skip.
+``viewer`` in that list does the same for the browser that ``test_parity.py`` needs.
 """
 
 import importlib.util

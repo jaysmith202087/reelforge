@@ -21,6 +21,7 @@ Thanks for helping. ReelForge is MIT-licensed; by contributing you agree your wo
 python -m pip install -e ".[dev]"
 reelforge doctor            # checks for Blender and ffmpeg
 cd editor && npm install
+playwright install chromium # for the tests that compare the viewer with Blender
 ```
 
 ## Quality gate (run before every push)

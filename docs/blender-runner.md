@@ -87,5 +87,6 @@ sets `bpy.context.scene.camera`. It may import files next to it. See
 `pip install -e ".[dev,bpy]"` adds the pip `bpy` module (GPL, about 1 GB, Python 3.13 only).
 Render tests run with `bpy` and with an installed `blender`, and skip whichever is missing.
 `REELFORGE_REQUIRE_RENDER=bpy` (or `cli`, or `bpy,cli`) makes a missing one fail instead.
+Add `viewer` to also require the Chromium that `tests/test_parity.py` compares with.
 Ubuntu's `blender` package also needs `python3-numpy`, or glTF import fails.
 To use `bpy` for `reelforge smoke`, set `REELFORGE_BPY_PYTHON` to that Python.

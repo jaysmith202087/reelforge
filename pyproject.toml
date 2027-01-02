@@ -13,7 +13,7 @@ authors = [{ name = "Jared Smith" }]
 dependencies = ["jsonschema>=4.21"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5", "opencv-python-headless>=4.9"]
+dev = ["pytest>=8", "ruff>=0.5", "opencv-python-headless>=4.9", "playwright>=1.49"]
 # Tests and CI only: Blender as a pip module (GPL, about 1 GB, one Python version per release).
 bpy = ["bpy>=5.1,<6; python_version == '3.13'"]
 

@@ -29,6 +29,26 @@ about 10% (less exact while the sun is near or below the horizon).
 Invalid scenes are refused with the same rules as `reelforge validate`. Missing assets show their
 fallback, as in the render.
 
+## Checking the framing
+
+```bash
+python scripts/check_parity.py examples/scenes/courtyard.scene.json --frames 0,24
+```
+
+draws the same frames with Blender and with the viewer in a headless Chromium, measures how far the
+outlines are apart, and fails if they differ by more than 0.05% of the picture's longer side
+(a quarter of a pixel at 480 pixels; twice that for a single part of the picture). It writes render,
+viewer and their difference side by side to `renders/parity/`. In the tests, the two agree within
+about 0.1 pixels.
+
+It needs Blender, `npm install` in `editor/`, and `playwright install chromium`. Both sides draw the
+scene without its lights, sky and textures, every surface in one flat colour, because shading differs
+for the reasons below. So it checks the camera, geometry and motion, not the look. Scenes with hardly
+any outlines, such as an empty sky, cannot be measured and are reported as different.
+
+`tests/test_parity.py` does the same for sensor fits, portrait clips, roll, zoom, and moving objects
+and glTF nodes, and checks that small mistakes are noticed.
+
 ## What does not
 
 - No depth of field (Day 13), motion blur, noise or finishing (`post`).

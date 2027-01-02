@@ -31,6 +31,7 @@ reelforge validate examples/scenes/*.scene.json   # checks scene files
 reelforge still examples/scenes/courtyard.scene.json   # renders one frame of a scene
 reelforge render examples/scenes/courtyard.scene.json --scale 0.5   # renders the clip to MP4
 reelforge smoke       # renders one small test frame with Blender (4.2 or newer)
+python scripts/check_parity.py examples/scenes/courtyard.scene.json   # viewer and render frame alike?
 pytest
 cd editor && npm install && npm run dev   # plays scene files at http://127.0.0.1:5173
 ```
